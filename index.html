@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>내 탐구 작업대</title>
+<style>
+  :root { color-scheme: light dark; --bg:#eef3f1; --paper:#ffffff; --ink:#17302b; --line:#9db5ae; --main:#0f6b5c; --on:#ffffff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#101c19; --paper:#182824; --ink:#e3efeb; --line:#46655d; --main:#6fd1bb; --on:#08201a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0 auto; max-width:720px; padding:16px; background:var(--bg); color:var(--ink); font-family:sans-serif; line-height:1.6; }
+  section { background:var(--paper); border-top:4px solid var(--main); padding:16px; margin-bottom:16px; }
+  h2 { margin:0 0 8px; font-size:1.15rem; }
+  label { display:block; margin-top:12px; font-weight:bold; }
+  input, select, textarea, button { font:inherit; color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:6px; padding:10px; }
+  input, select, textarea { width:100%; }
+  textarea { min-height:96px; }
+  button { margin-top:8px; }
+  .main { background:var(--main); color:var(--on); width:100%; font-weight:bold; }
+</style>
+</head>
+<body>
+<h1>내 탐구 작업대</h1>
+
+<section>
+  <h2>내 정보</h2>
+  <label for="userName">이름</label><input id="userName">
+  <label for="studentId">학번</label><input id="studentId">
+  <label for="grade">학년</label>
+  <select id="grade"><option>고1</option><option>고2</option><option>고3</option></select>
+  <label for="school">학교 이름</label><input id="school">
+  <label for="schoolType">학교 유형</label>
+  <select id="schoolType"><option>일반고</option><option>자사고</option><option>특목고</option><option>기타</option></select>
+  <label for="career">진로희망</label><input id="career" value="의학·의공학">
+  <div>
+    <button type="button" class="chip">의학</button>
+    <button type="button" class="chip">의공학</button>
+    <button type="button" class="chip">간호</button>
+    <button type="button" class="chip">약학</button>
+    <button type="button" class="chip">생명과학</button>
+  </div>
+</section>
+
+<section>
+  <h2>이번 과제</h2>
+  <label for="format">출력 형식</label>
+  <select id="format"><option>탐구 보고서</option><option>발표 자료</option><option>보고서와 발표 함께</option></select>
+  <label for="level">글 수준</label>
+  <select id="level"><option>상</option><option selected>중</option><option>하</option></select>
+  <label for="topic">관심 주제</label><input id="topic">
+  <label for="rubric">양식과 채점기준</label><textarea id="rubric"></textarea>
+  <label for="file">텍스트 파일 불러오기</label><input id="file" type="file" accept=".txt,.md">
+  <label for="activity">내가 실제로 한 활동</label><textarea id="activity"></textarea>
+  <label for="past">지난 탐구와 더 궁금했던 점</label><textarea id="past"></textarea>
+  <label for="sample">내가 직접 쓴 글, 말투 참고용</label><textarea id="sample"></textarea>
+</section>
+
+<section>
+  <h2>요청서</h2>
+  <button type="button" id="makeBtn" class="main">요청서 만들기</button>
+  <label for="prompt">만들어진 요청서</label><textarea id="prompt" readonly></textarea>
+  <button type="button" id="copyBtn">요청서 복사</button>
+</section>
+
+<section>
+  <h2>검수</h2>
+  <label for="answer">AI 답 붙여넣기</label><textarea id="answer"></textarea>
+  <button type="button" id="checkBtn" class="main">검사하기</button>
+  <div id="result"></div>
+  <button type="button" id="saveBtn">마크다운으로 저장</button>
+</section>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+const ids = ['userName','studentId','grade','school','schoolType','career',
+  'format','level','topic','rubric','activity','past','sample','answer'];
+const $ = id => document.getElementById(id);
+
+function save() {
+  const data = {};
+  ids.forEach(id => data[id] = $(id).value);
+  localStorage.setItem('myReport', JSON.stringify(data));
+}
+
+const old = JSON.parse(localStorage.getItem('myReport') || '{}');
+ids.forEach(id => {
+  if (old[id] !== undefined) $(id).value = old[id];
+  $(id).addEventListener('input', save);
+});
+
+document.querySelectorAll('.chip').forEach(chip =>
+  chip.addEventListener('click', () => {
+    $('career').value = chip.textContent;
+    save();
+  }));
+const levelRule = {
+  상: '개념을 깊게 다루고 변수와 한계를 두 가지 이상 짚기',
+  중: '교과 개념 중심으로 설명하고 한계를 한 가지 이상 짚기',
+  하: '쉬운 말로 핵심 개념 하나에 집중하기'
+};
+
+$('makeBtn').addEventListener('click', () => {
+  if (!$('activity').value.trim()) {
+    alert('내가 실제로 한 활동을 먼저 적어 주세요.');
+    return;
+  }
+  const v = id => $(id).value.trim() || '없음';
+  $('prompt').value = `아래 자료로 ${v('format')} 초안을 써 줘.
+
+[나의 설정]
+학년: ${v('grade')}
+학교 유형: ${v('schoolType')}
+진로희망: ${v('career')}
+관심 주제: ${v('topic')}
+글 수준: ${levelRule[$('level').value]}
+
+[문체 규칙]
+- 항목 제목은 ## 로 시작하고, 느낀 점과 후속 활동 항목을 꼭 넣기
+- 학생이 탐구 기록을 정리하는 담백한 말투
+- 소괄호, 대괄호, 전각괄호 쓰지 않기
+- "~을 통해 알 수 있었다", "깊이 고찰하게 되었다" 같은 상투어 쓰지 않기
+- 짧은 문장과 긴 문장 섞기
+- 조건, 변수, 한계를 따지는 문장 넣기
+- 느낀 점과 후속 활동의 분량을 가장 많게
+- 진로 연결은 관련 있을 때만 자연스럽게
+- 내가 하지 않은 활동, 결과, 느낌은 지어내지 않기
+- 부족한 정보는 쓰기 전에 나에게 질문하기
+
+[양식과 채점기준]
+${v('rubric')}
+초안을 쓰기 전에 평가 항목, 배점, 필수 조건을 표로 정리해 줘. 읽기 어렵거나 빠진 부분은 추측하지 말고 물어봐 줘.
+
+[내가 실제로 한 활동]
+${v('activity')}
+
+[지난 탐구와 궁금했던 점]
+${v('past')}
+
+[말투 참고 글]
+${v('sample')}`;
+});
+
+$('copyBtn').addEventListener('click', () => {
+  $('prompt').select();
+  document.execCommand('copy');
+  alert('복사했어요.');
+});
+$('file').accept = '.txt,.md,.pdf,.docx,image/*';
+
+async function readFile(f) {
+  const name = f.name.toLowerCase();
+  if (f.type.startsWith('image/')) {
+    return (await Tesseract.recognize(f, 'kor+eng')).data.text;
+  }
+  if (name.endsWith('.docx')) {
+    const r = await mammoth.extractRawText({ arrayBuffer: await f.arrayBuffer() });
+    return r.value;
+  }
+  if (name.endsWith('.pdf')) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const pdf = await pdfjsLib.getDocument(
+      { data: await f.arrayBuffer(), isEvalSupported: false }).promise;
+    let text = '';
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const c = await (await pdf.getPage(i)).getTextContent();
+      text += c.items.map(x => x.str).join(' ') + '\n';
+    }
+    return text;
+  }
+  return f.text();
+}
+
+$('file').addEventListener('change', async () => {
+  const f = $('file').files[0];
+  if (!f) return;
+  alert('파일을 읽을게요. 사진은 시간이 걸려요.');
+  try {
+    const text = (await readFile(f)).trim();
+    if (!text) throw new Error('글자 없음');
+    $('rubric').value += '\n' + text;
+    save();
+    alert('다 읽었어요. 원본과 비교해 주세요.');
+  } catch (e) {
+    alert('읽지 못했어요. 선명한 화면 캡처로 다시 해 주세요.');
+  }
+});
+const banned = ['을 통해 알 수 있었', '를 통해 알 수 있었', '깊이 고찰', '깊은 깨달음', '뜻깊은 시간'];
+
+$('checkBtn').addEventListener('click', () => {
+  const text = $('answer').value.trim();
+  if (!text) return alert('AI 답을 먼저 붙여넣어 주세요.');
+  const out = [];
+
+  const br = text.split('\n').filter(l => /[()\[\]（）［］【】〔〕]/.test(l));
+  out.push(br.length ? '괄호가 있는 줄:\n' + br.join('\n') : '괄호 없음');
+
+  const found = banned.filter(w => text.includes(w));
+  out.push(found.length ? '상투어: ' + found.join(', ') : '등록한 상투어 없음');
+
+  const lens = text.replace(/^#.*$/gm, '').split(/[.!?]\s+|\n+/)
+    .map(s => s.trim().length).filter(n => n > 0);
+  if (lens.length) {
+    out.push(`문장 길이: 가장 짧게 ${Math.min(...lens)}자, 가장 길게 ${Math.max(...lens)}자`);
+  }
+
+  let mine = 0, biggest = 0;
+  text.split(/^(?=##\s)/m).forEach(part => {
+    if (!part.startsWith('##')) return;
+    const [title, ...body] = part.split('\n');
+    const n = body.join('').replace(/\s/g, '').length;
+    if (/느낀|후속/.test(title)) mine += n;
+    else biggest = Math.max(biggest, n);
+  });
+  out.push(`느낀 점+후속 활동 ${mine}자, 다른 항목 중 최대 ${biggest}자`);
+  out.push(mine > biggest ? '분량 비중 통과' : '느낀 점과 후속 활동을 더 보강하세요');
+
+  $('result').style.whiteSpace = 'pre-wrap';
+  $('result').textContent = out.join('\n\n');
+});
+$('saveBtn').addEventListener('click', () => {
+  const text = $('answer').value.trim();
+  if (!text) return alert('저장할 내용이 없어요.');
+
+  const head = `학번: ${$('studentId').value}\n이름: ${$('userName').value}\n\n`;
+  const blob = new Blob([head + text], { type: 'text/markdown;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${$('topic').value.trim().replace(/[\\/:*?"<>|]/g, '') || '탐구초안'}.md`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+</script>
+</body>
+</html>
